@@ -1310,13 +1310,17 @@ class BatheTS(ElastodynamicsBaseTS):
         Solve a single time step.
         """
         dt = ts.dt
+        # ts.time is t_{n+1}: the first sub-step ends at t_n + dt/2.
+        ts.set_substep_time(-0.5 * dt)
+        vec = prestep_fun(ts, vec)
+
         ut, vt, at = unpack(vec)
         nlst1 = self.create_nlst1(nls, dt, ut, vt, at)
         ut1 = nlst1(ut)
         vt1 = nlst1.v(ut1)
         at1 = nlst1.a(vt1)
 
-        ts.set_substep_time(0.5 * dt)
+        ts.restore_step_time()
 
         vec1 = pack(ut1, vt1, at1)
         vec1 = prestep_fun(ts, vec1)
@@ -1325,8 +1329,6 @@ class BatheTS(ElastodynamicsBaseTS):
         ut2 = nlst2(ut1)
         vt2 = nlst2.v(ut2)
         at2 = nlst2.a(vt2)
-
-        ts.restore_step_time()
 
         vec2 = pack(ut2, vt2, at2)
 

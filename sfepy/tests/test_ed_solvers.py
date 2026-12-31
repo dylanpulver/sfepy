@@ -438,3 +438,49 @@ def test_active_only(output_dir):
     variables_t = pb.solve(save_results=False)
 
     assert nm.allclose(variables_f(), variables_t(), atol=1e-7, rtol=0)
+
+@pytest.mark.parametrize('ts_name', ['tsn', 'tsb'])
+def test_moving_ebc_translation(ts_name, output_dir):
+    """
+    A body translated at a constant velocity by EBCs has no strain, so the
+    displacements equal the EBC values at every time step.
+    """
+    import sys
+    from sfepy.discrete import Problem
+    from sfepy.base.conf import ProblemConf
+
+    vel = 3.0
+    def get_u(ts, coors, **kwargs):
+        val = nm.zeros_like(coors)
+        val[:, 0] = vel * ts.time
+        return val
+
+    def get_du(ts, coors, **kwargs):
+        val = nm.zeros_like(coors)
+        val[:, 0] = vel
+        return val
+
+    define_dict = define(t1=5e-6, dims=(0.1, 0.02), shape=(3, 3))
+    define_dict['functions'].update({
+        'get_u' : (get_u,),
+        'get_du' : (get_du,),
+        'get_ic_du' : (lambda coors, ic: get_du(None, coors),),
+    })
+    define_dict['ebcs'] = {
+        'move' : ('Left', {'u.all' : 'get_u', 'du.all' : 'get_du',
+                           'ddu.all' : 0.0}),
+    }
+    define_dict['options']['ts'] = ts_name
+    define_dict['options']['active_only'] = True
+    conf = ProblemConf.from_dict(define_dict, sys.modules[__name__])
+
+    pb = Problem.from_conf(conf)
+    pb.tsc_conf = None
+    errs = []
+    def store_errs(pb, ts, variables):
+        u = variables.get_state_parts()['u'].reshape((-1, 2))
+        errs.append(nm.abs(u[:, 0] - vel * ts.time).max())
+
+    pb.solve(save_results=False, step_hook=store_errs)
+    assert len(errs) > 5
+    assert max(errs) < 1e-12
